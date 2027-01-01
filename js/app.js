@@ -756,8 +756,15 @@
   var practiceState = null;
   var practicePersona = 'sweet';
   var practiceMode = 'normal';
-  bindPills('practicePersonas', 'persona', function (v) { practicePersona = v; syncPersonaLabels(); });
+  var practiceScenario = 'standard';
+  bindPills('practicePersonas', 'persona', function (v) { practicePersona = v; startPractice(); });
   bindPills('practiceModes', 'mode', function (v) { practiceMode = v; startPractice(); });
+  if ($('practiceScenario')) {
+    $('practiceScenario').addEventListener('change', function () {
+      practiceScenario = this.value === 'mood' ? 'mood' : 'standard';
+      startPractice();
+    });
+  }
 
   function pickArr(a) { return a[Math.floor(Math.random() * a.length)]; }
 
@@ -826,6 +833,11 @@
      Each state tries assets/stage/<state>.mp4; if the clip is missing
      the cinematic poster falls back with a slow drift so the frame is
      never dead. All audio flows through Voice (mute-safe). */
+  function practiceVisible() {
+    var view = $('view-practice');
+    return !!(view && view.classList.contains('active'));
+  }
+
   var Stage = (function () {
     var shell = $('stageShell'), video = $('stageVideo'), poster = $('stagePoster');
     var stateEl = $('stageState'), capEl = $('stageCaption'), netEl = $('stageNet');
@@ -1025,6 +1037,7 @@
     el.textContent = text || 'online';
     el.classList.toggle('typing', kind === 'typing');
     el.classList.toggle('call', kind === 'call');
+    el.classList.toggle('blocked', text === 'blocked');
   }
 
   /* WhatsApp header: call buttons open the immersive stage, info opens the drawer */
@@ -1285,11 +1298,81 @@
     var di = $('waDrawerInterest');
     if (di) di.textContent = v + '%';
   }
+  function applyPracticeResult(session, res) {
+    if (!session || !res) return;
+    if (typeof res.blocked === 'boolean') {
+      session.blocked = res.blocked;
+      if (res.blocked && typeof res.blockedAt === 'number') session.blockedAt = res.blockedAt;
+      if (!res.blocked && res.action === 'unblocked') session.blockedAt = 0;
+    }
+    ['harassmentCount', 'unblockRequests', 'respectCount', 'repeatCount', 'blockedAt', 'turn'].forEach(function (key) {
+      if (typeof res[key] === 'number') session[key] = res[key];
+    });
+    if (typeof res.blockReason === 'string') session.blockReason = res.blockReason;
+    if (typeof res.warning === 'boolean') session.warningActive = res.warning;
+    if (typeof res.action === 'string') session.action = res.action;
+    else if (!res.boundary) session.action = 'normal';
+    if (typeof res.language === 'string') session.language = res.language;
+    if (res.style && typeof res.style === 'object') session.style = res.style;
+    if (typeof res.scenario === 'string') session.scenario = res.scenario;
+    if (typeof res.mood === 'string') session.mood = res.mood;
+    if (typeof res.cycleDay === 'number' || res.cycleDay === null) session.cycleDay = res.cycleDay;
+    if (typeof res.cyclePhase === 'string' || res.cyclePhase === null) session.cyclePhase = res.cyclePhase;
+  }
+
+  function syncPracticeBoundaryUI(session) {
+    var blocked = !!(session && session.blocked);
+    var unblockBtn = $('practiceUnblock');
+    if (unblockBtn) unblockBtn.classList.toggle('hidden', !blocked);
+    var sendBtn = $('practiceSend');
+    if (sendBtn) sendBtn.textContent = blocked ? 'Request unblock' : 'Send';
+    var input = $('practiceInput');
+    if (input) input.placeholder = blocked ? 'Write a respectful apology to request unblock…' : 'Type your message...';
+    if (session) {
+      $('practiceStage').textContent = blocked ? 'Blocked' : session.stage;
+      if (!session.awaiting) waStatus(blocked ? 'blocked' : 'online');
+      if (blocked) $('practiceToGenerator').classList.add('hidden');
+    }
+  }
+
+  function isCurrentPractice(session) {
+    return !!(session && practiceState === session && !session.cancelled);
+  }
+  function schedulePractice(session, fn, delay) {
+    if (!isCurrentPractice(session)) return null;
+    var timer = setTimeout(function () {
+      if (isCurrentPractice(session)) fn();
+    }, delay);
+    session.timers.push(timer);
+    return timer;
+  }
+  function snapshotPractice(session) {
+    var copy = {};
+    Object.keys(session).forEach(function (key) {
+      if (key !== 'timers' && key !== 'controller' && key !== 'cancelled') copy[key] = session[key];
+    });
+    copy.history = (session.history || []).slice();
+    return copy;
+  }
+  function cancelPractice(session) {
+    if (!session) return;
+    session.cancelled = true;
+    (session.timers || []).forEach(function (timer) { clearTimeout(timer); });
+    session.timers = [];
+    if (session.controller) {
+      try { session.controller.abort(); } catch (e) { /* already complete */ }
+    }
+  }
   function startPractice() {
+    if ($('practiceScenario')) practiceScenario = $('practiceScenario').value === 'mood' ? 'mood' : 'standard';
     var name = $('practiceName').value.trim() || 'Sarah';
+    cancelPractice(practiceState);
     /* full reset: video paused, TTS cancelled, stage back to idle_stare */
     Stage.reset();
-    practiceState = window.RizzPractice.create(practicePersona, name, practiceMode);
+    practiceState = window.RizzPractice.create(practicePersona, name, practiceMode, practiceScenario);
+    practiceState.timers = [];
+    practiceState.controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    practiceState.cancelled = false;
     $('practiceMsgs').innerHTML = '';
     $('practiceFeedback').textContent = {
       normal: 'Say something and she will reply. Watch the meter.',
@@ -1309,28 +1392,56 @@
     if ($('waModeBadge')) $('waModeBadge').textContent = practiceState.mode;
     syncPersonaLabels();
     waStatus('online');
+    syncPracticeBoundaryUI(practiceState);
     practiceBubble('her', practiceState.greeting);
-    var greet = herVoiceBubble(practiceState.greeting, practicePersona, (window.RizzPractice.visuals || {})[practicePersona].mood || 'happy');
+    var greet = herVoiceBubble(practiceState.greeting, practiceState.persona, (window.RizzPractice.visuals || {})[practiceState.persona].mood || 'happy');
     $('practiceMsgs').appendChild(greet.row);
     $('practiceMsgs').scrollTop = $('practiceMsgs').scrollHeight;
-    Stage.speak(practiceState.greeting, 'smile');
+    if (practiceVisible()) Stage.speak(practiceState.greeting, 'smile');
   }
 
   function sendPractice(raw, extras) {
     extras = extras || {};
     var text = (raw || '').trim();
-    if (!text || !practiceState) return;
+    var session = practiceState;
+    if (!text || !session) return false;
+    if (!session.blocked && session.awaiting && session.mode !== 'delayed') {
+      toast('Wait for her reply before sending another message');
+      return false;
+    }
+
+    var requestSeq = (session.requestSeq || 0) + 1;
+    session.requestSeq = requestSeq;
+    if (session.awaiting && session.controller) {
+      try { session.controller.abort(); } catch (eAbortOld) { /* already complete */ }
+    }
+
     var userB = practiceBubble('user', text, { audioUrl: extras.audioUrl });
-    practiceState.history.push({ from: 'user', text: text });
-    practiceState.history = practiceState.history.slice(-16);
+    session.history.push({ from: 'user', text: text });
+    session.history = session.history.slice(-16);
+
+    /* Run the pure local brain on a preview snapshot first. Boundary
+       decisions stay offline-safe even when a live provider is enabled;
+       the separate fallback snapshot prevents double-counting a message. */
+    var localState = snapshotPractice(session);
+    var previewState = snapshotPractice(session);
+    var localPreview = window.RizzPractice.reply(previewState, text);
+    var forcedResult = localPreview && localPreview.boundary ? localPreview : null;
+    session.lastUserText = text;
+    if (localPreview) {
+      if (typeof localPreview.language === 'string') session.language = localPreview.language;
+      if (localPreview.style) session.style = localPreview.style;
+      if (typeof localPreview.repeatCount === 'number') session.repeatCount = localPreview.repeatCount;
+    }
 
     /* she is now fully attentive until her reply lands */
     Stage.listening();
 
     /* Delayed mode: sending while her reply is pending = double-texting. */
-    if (practiceState.mode === 'delayed' && practiceState.awaiting) {
-      var dt = window.RizzPractice.doubleText(practiceState);
+    if (!forcedResult && session.mode === 'delayed' && session.awaiting) {
+      var dt = window.RizzPractice.doubleText(session);
       if (dt) {
+        session.doubleTextDelta = (session.doubleTextDelta || 0) + dt.delta;
         var fbNow = $('practiceFeedback');
         fbNow.innerHTML = '';
         var dNow = document.createElement('span');
@@ -1338,43 +1449,51 @@
         dNow.textContent = (dt.delta >= 0 ? '+' : '') + dt.delta;
         fbNow.appendChild(dNow);
         fbNow.appendChild(document.createTextNode(' ' + dt.feedback));
-        setPracticeRing(practiceState.interest);
-        $('practiceStage').textContent = practiceState.stage;
+        setPracticeRing(session.interest);
+        $('practiceStage').textContent = session.stage;
         Stage.flash('annoyed');
-        return;
+        return true;
       }
     }
 
-    practiceState.awaiting = true;
+    session.awaiting = true;
     var apiStarted = Date.now();
-    setTimeout(function () { waStatus('typing…', 'typing'); }, 350);
-    setTimeout(function () { markRead(userB); }, 900);
+    schedulePractice(session, function () { if (requestSeq === session.requestSeq) waStatus('typing…', 'typing'); }, 350);
+    schedulePractice(session, function () { if (requestSeq === session.requestSeq) markRead(userB); }, 900);
     var typing = practiceBubble('her', '', { kind: 'typing' });
     typing.querySelector('.msg-text').innerHTML = '<span class="tdot"></span><span class="tdot"></span><span class="tdot"></span>';
     var typingGone = false;
     function clearTyping() {
-      if (typingGone) return;
+      if (typingGone || !isCurrentPractice(session) || requestSeq !== session.requestSeq) return;
       typingGone = true;
       if (typing.parentNode) typing.parentNode.removeChild(typing);
-      waStatus('online');
+      waStatus(session.blocked ? 'blocked' : 'online');
     }
 
     function done(res) {
+      if (!isCurrentPractice(session) || requestSeq !== session.requestSeq) return;
       /* WhatsApp-realistic pacing: typing dots stay up 1.5s-3s, longer for longer replies */
-      var need = window.RizzPractice.typingDelayMs(res.reply, practiceState.mode) + Math.floor(Math.random() * 300);
+      var need = window.RizzPractice.typingDelayMs(res.reply, session.mode) + Math.floor(Math.random() * 300);
       var wait = Math.max(0, need - (Date.now() - apiStarted));
-      setTimeout(function () {
+      schedulePractice(session, function () {
+        if (!session.awaiting || requestSeq !== session.requestSeq) return;
         clearTyping();
-        practiceState.awaiting = false;
-        practiceState.history.push({ from: 'her', text: res.reply });
-        practiceState.history = practiceState.history.slice(-16);
-        var interest = (typeof res.interest === 'number')
-          ? Math.max(5, Math.min(95, res.interest))
-          : Math.max(5, Math.min(95, practiceState.interest + (res.delta || 0)));
-        practiceState.interest = interest;
-        practiceState.stage = res.stage || window.RizzPractice.stageOf(interest);
-        setPracticeRing(practiceState.interest);
-        $('practiceStage').textContent = practiceState.stage;
+        session.awaiting = false;
+        applyPracticeResult(session, res);
+        if (session.scenario === 'mood' && typeof res.mood !== 'string') window.RizzPractice.advanceMood(session);
+        session.history.push({ from: 'her', text: res.reply });
+        session.history = session.history.slice(-16);
+        var hadDoubleText = !!session.doubleTextDelta;
+        var interest = hadDoubleText
+          ? Math.max(5, Math.min(95, session.interest + (res.delta || 0)))
+          : (typeof res.interest === 'number'
+            ? Math.max(5, Math.min(95, res.interest))
+            : Math.max(5, Math.min(95, session.interest + (res.delta || 0))));
+        session.doubleTextDelta = 0;
+        session.interest = interest;
+        session.stage = hadDoubleText ? window.RizzPractice.stageOf(interest) : (res.stage || window.RizzPractice.stageOf(interest));
+        setPracticeRing(session.interest);
+        $('practiceStage').textContent = session.blocked ? 'Blocked' : session.stage;
         var fb = $('practiceFeedback');
         fb.innerHTML = '';
         var d = document.createElement('span');
@@ -1382,35 +1501,55 @@
         d.textContent = (res.delta >= 0 ? '+' : '') + res.delta;
         fb.appendChild(d);
         fb.appendChild(document.createTextNode(' ' + (res.feedback || 'Watch her energy and keep the specifics coming.')));
-        var herB = practiceBubble('her', res.reply);
-        var mood = window.RizzPractice.moodForDelta(res.delta, res.kind, practiceState.persona);
-        var settle = window.RizzPractice.stageStateFor(res.delta, res.kind, practiceState.interest);
-        var vn = herVoiceBubble(res.reply, practiceState.persona, mood);
+        var isBoundary = !!(res.boundary || (res.action && res.action !== 'normal'));
+        practiceBubble('her', res.reply, { kind: res.blocked ? 'blocked' : (res.warning ? 'warning' : '') });
+        var mood = window.RizzPractice.moodForDelta(res.delta, res.kind, session.persona, session.mood);
+        var settle = window.RizzPractice.stageStateFor(res.delta, res.kind, session.interest);
+        var vn = herVoiceBubble(res.reply, session.persona, mood);
         var log = $('practiceMsgs');
         log.appendChild(vn.row);
         log.scrollTop = log.scrollHeight;
-        if (res.delta >= 8 && Math.random() < 0.6) addReaction(userB, pickArr(['❤️', '🔥']));
-        else if (res.delta >= 4 && Math.random() < 0.4) addReaction(userB, pickArr(['😊', '😂']));
-        /* stage: speaking + voice, then settles smile/smirk/annoyed by outcome */
-        Stage.speak(res.reply, settle);
+        if (!isBoundary && res.delta >= 8 && Math.random() < 0.6) addReaction(userB, pickArr(['❤️', '🔥']));
+        else if (!isBoundary && res.delta >= 4 && Math.random() < 0.4) addReaction(userB, pickArr(['😊', '😂']));
+        /* A block is a boundary notice, not another flirtatious audio line. */
+        if (res.blocked && res.action !== 'unblocked') Stage.flash('annoyed');
+        else Stage.speak(res.reply, settle);
         var btn = $('practiceToGenerator');
-        btn.classList.remove('hidden');
-        btn.dataset.text = res.reply;
+        if (isBoundary || res.blocked) btn.classList.add('hidden');
+        else {
+          btn.classList.remove('hidden');
+          btn.dataset.text = res.reply;
+        }
+        syncPracticeBoundaryUI(session);
       }, wait);
     }
 
     /* Live sparring: the model plays her, fully aware of persona, mode,
-       interest score and the running conversation. Local engine is only
-       a fallback when the API is down — never a parrot. */
-    if (aiState.live) {
+       interest score and the running conversation. Boundary decisions are
+       handled locally first; the API is only used for a normal turn. */
+    if (forcedResult) {
+      schedulePractice(session, function () { done(forcedResult); }, 250);
+    } else if (aiState.live) {
+      if (!session.controller || session.controller.signal.aborted) {
+        session.controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      }
       apiPost('/api/practice', {
-        persona: practiceState.persona,
-        mode: practiceState.mode,
-        name: practiceState.name,
-        interest: practiceState.interest,
-        messages: practiceState.history.slice(-14)
-      }, 45000)
+        persona: session.persona,
+        mode: session.mode,
+        name: session.name,
+        interest: session.interest,
+        scenario: session.scenario || 'standard',
+        language: session.language || 'auto',
+        style: session.style || {},
+        harassment_count: session.harassmentCount || 0,
+        turn: session.turn || 0,
+        mood: session.mood || 'calm',
+        cycle_day: session.cycleDay || null,
+        cycle_phase: session.cyclePhase || '',
+        messages: session.history.slice(-14)
+      }, 45000, session.controller)
         .then(function (data) {
+          if (!isCurrentPractice(session) || requestSeq !== session.requestSeq) return;
           if (!data || !data.reply || !String(data.reply).trim()) throw new Error('empty reply');
           done({
             reply: String(data.reply),
@@ -1418,25 +1557,55 @@
             feedback: String(data.feedback || ''),
             interest: (typeof data.interest === 'number') ? data.interest : null,
             stage: data.stage,
-            kind: data.kind
+            kind: data.kind,
+            boundary: data.boundary,
+            action: data.action,
+            blocked: data.blocked,
+            warning: data.warning,
+            blockReason: data.blockReason,
+            blockedAt: data.blockedAt,
+            harassmentCount: data.harassmentCount,
+            unblockRequests: data.unblockRequests,
+            respectCount: data.respectCount,
+            repeatCount: data.repeatCount,
+            language: data.language,
+            style: data.style,
+            scenario: data.scenario,
+            turn: data.turn,
+            mood: data.mood,
+            cycleDay: data.cycleDay,
+            cyclePhase: data.cyclePhase
           });
         })
-        .catch(function () {
-          done(window.RizzPractice.reply(practiceState, text));
+        .catch(function (err) {
+          if (!isCurrentPractice(session) || requestSeq !== session.requestSeq) return;
+          done(window.RizzPractice.reply(localState, text));
         });
     } else {
-      setTimeout(function () {
-        done(window.RizzPractice.reply(practiceState, text));
+      schedulePractice(session, function () {
+        done(window.RizzPractice.reply(localState, text));
       }, 250);
     }
+    return true;
   }
 
   $('practiceStart').addEventListener('click', startPractice);
-  $('practiceSend').addEventListener('click', function () { var v = $('practiceInput').value; $('practiceInput').value = ''; sendPractice(v); });
+  $('practiceSend').addEventListener('click', function () {
+    var v = $('practiceInput').value;
+    if (sendPractice(v) !== false) $('practiceInput').value = '';
+  });
   $('practiceInput').addEventListener('keydown', function (e) {
     if (e.key === 'Enter') $('practiceSend').click();
-    else Stage.listening(); /* she glances up the moment you start typing */
+    else if (!practiceState.blocked) Stage.listening(); /* she glances up the moment you start typing */
   });
+  if ($('practiceUnblock')) {
+    $('practiceUnblock').addEventListener('click', function () {
+      if (!practiceState || !practiceState.blocked) return;
+      var apology = window.RizzPractice.unblockMessage(practiceState);
+      $('practiceInput').value = apology;
+      if (sendPractice(apology) !== false) $('practiceInput').value = '';
+    });
+  }
   $$('#practiceChips .chip').forEach(function (c) { c.addEventListener('click', function () { sendPractice(c.dataset.send); }); });
   $('practiceToGenerator').addEventListener('click', function () {
     $('herMsg').value = this.dataset.text || '';

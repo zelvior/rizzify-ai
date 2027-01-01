@@ -258,6 +258,12 @@ body{background-image:radial-gradient(rgba(255,255,255,.035) 1px,transparent 1px
 .ring-center span{font-size:32px;font-weight:900;line-height:1}
 .ring-center small{color:var(--muted);font-weight:700;font-size:11px;letter-spacing:1px;text-transform:uppercase}
 .feedback-box{margin-top:16px;background:var(--panel-2);border:1px solid var(--border);border-radius:14px;padding:14px 16px;font-size:13.5px;line-height:1.6;color:var(--muted)}
+.practice-scenario-note,.practice-boundary-note{font-size:12px;line-height:1.55;margin-top:8px}
+.practice-boundary-note{color:var(--muted)}
+.practice-simulation-note{display:flex;flex-direction:column;align-items:center;gap:1px;width:fit-content;max-width:min(100%,360px);margin:10px auto 0;padding:6px 12px;border:1px solid rgba(120,90,20,.18);border-radius:8px;background:#fff4cc;color:#54656f;font-size:10px;line-height:1.35;text-align:center;box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.practice-simulation-note strong{color:#6b5310;font-size:10px;letter-spacing:0}
+.wa-status.blocked{color:var(--red)}
+.bubble.blocked{border:1px solid rgba(255,84,112,.35);background:rgba(255,84,112,.08)}
 .fb-delta{font-weight:900;margin-right:4px}
 .fb-delta.pos{color:var(--green)}
 .fb-delta.neg{color:var(--red)}
@@ -583,3 +589,146 @@ select:focus-visible {
 .stage-shell.immersive .stage-controls{padding:14px}
 body.stage-lock{overflow:hidden}
 @media(max-width:640px){.stage-screen{max-height:440px}}
+
+/* ============================================================
+   PRACTICE CHAT — WhatsApp Web-inspired layout, custom palette
+   scoped to Practice so the rest of the app keeps its design.
+   ============================================================ */
+#view-practice{
+  --grad:#0e7490;
+  --pink:#67e8f9;
+  --purple:#0e7490;
+  --orange:#67e8f9;
+  --green:#34d399;
+  --panel:#101a2b;
+  --panel-2:#17253a;
+  --border:rgba(148,163,184,.14);
+  --border-strong:rgba(148,163,184,.28);
+  --text:#f1f5f9;
+  --muted:#94a3b8;
+}
+#view-practice .btn-primary,#view-practice .pill.active{box-shadow:0 8px 22px rgba(14,116,144,.25)}
+#view-practice .ring-fg{stroke:#67e8f9}
+#view-practice .stage-live{color:#67e8f9;border-color:rgba(103,232,249,.35);background:rgba(8,15,28,.78)}
+#view-practice .stage-live i{background:#34d399}
+#view-practice .st-speed,#view-practice .vn-speed{color:#67e8f9}
+#view-practice .switch input:checked + .knob::after{background:#67e8f9}
+#view-practice .practice-chat-panel{
+  height:min(720px,calc(100vh - 150px));
+  min-height:560px;
+  padding:0;
+  overflow:hidden;
+  border:1px solid rgba(148,163,184,.22);
+  border-radius:16px;
+  background:#0c1524;
+  color:#f1f5f9;
+}
+#view-practice .practice-chat-panel .wa-head{
+  flex-shrink:0;
+  margin:0;
+  padding:12px 16px;
+  border:0;
+  border-bottom:1px solid rgba(148,163,184,.16);
+  border-radius:0;
+  background:#17253a;
+}
+#view-practice .practice-chat-panel .wa-ava,
+#view-practice .practice-chat-panel .wa-dava{background:#0e7490;color:#ecfeff}
+#view-practice .practice-chat-panel .wa-online{background:#34d399;border-color:#17253a;box-shadow:none}
+#view-practice .practice-chat-panel .wa-id b{color:#f8fafc}
+#view-practice .practice-chat-panel .wa-status{color:#94a3b8}
+#view-practice .practice-chat-panel .wa-status.typing{color:#67e8f9}
+#view-practice .practice-chat-panel .wa-status.blocked{color:#fda4af}
+#view-practice .practice-chat-panel .wa-call{gap:4px}
+#view-practice .practice-chat-panel .wa-ctl{border:0;color:#cbd5e1;background:transparent}
+#view-practice .practice-chat-panel .wa-ctl:hover{background:rgba(148,163,184,.12);border:0}
+#view-practice .practice-chat-panel .wa-drawer{top:64px;background:#17253a;border-color:rgba(148,163,184,.28)}
+#view-practice .practice-chat-panel .practice-simulation-note{
+  flex-shrink:0;
+  margin:10px auto 0;
+  padding:6px 12px;
+  border:1px solid rgba(120,90,20,.18);
+  background:#fff4cc;
+  color:#54656f;
+  font-size:10px;
+  text-align:center;
+}
+#view-practice .practice-chat-panel .practice-simulation-note strong{color:#6b5310;font-size:10px}
+#view-practice .practice-chat-panel #practiceMsgs{
+  flex:1;
+  min-height:0;
+  max-height:none;
+  gap:13px;
+  padding:18px 16px;
+  overflow-y:auto;
+  background-color:#0b141a;
+  background-image:url('../assets/whatsapp-chat-pattern.svg');
+  background-size:280px 280px;
+  scrollbar-width:thin;
+  scrollbar-color:#334155 transparent;
+}
+#view-practice .practice-chat-panel #practiceMsgs .bubble{max-width:78%;gap:0}
+#view-practice .practice-chat-panel #practiceMsgs .bubble-avatar{display:none}
+#view-practice .practice-chat-panel #practiceMsgs .bubble-body{
+  padding:8px 12px 20px;
+  border:0;
+  border-radius:8px 8px 8px 2px;
+  background:#243247;
+  color:#f1f5f9;
+  box-shadow:0 1px 1px rgba(0,0,0,.18);
+}
+#view-practice .practice-chat-panel #practiceMsgs .bubble.user .bubble-body{
+  border-radius:8px 8px 2px 8px;
+  background:#0e7490;
+  color:#fff;
+}
+#view-practice .practice-chat-panel #practiceMsgs .bubble.typing .bubble-body{background:#243247;color:#94a3b8}
+#view-practice .practice-chat-panel #practiceMsgs .bubble.blocked .bubble-body{background:#3b2433;border:1px solid rgba(253,164,175,.28)}
+#view-practice .practice-chat-panel #practiceMsgs .msg-text{padding-right:38px;overflow-wrap:anywhere}
+#view-practice .practice-chat-panel #practiceMsgs .msg-meta{color:rgba(226,232,240,.55)}
+#view-practice .practice-chat-panel #practiceMsgs .bubble.user .msg-meta{color:rgba(255,255,255,.78)}
+#view-practice .practice-chat-panel #practiceMsgs .ticks.read{color:#67e8f9}
+#view-practice .practice-chat-panel #practiceMsgs .react-chip{background:#17253a;border-color:rgba(148,163,184,.28)}
+#view-practice .practice-chat-panel .vn-row{max-width:78%;border:0;background:#243247;border-radius:999px}
+#view-practice .practice-chat-panel .vn-user{background:#0e7490;border:0}
+#view-practice .practice-chat-panel .vn-play{background:#67e8f9;color:#082f49}
+#view-practice .practice-chat-panel .vn-user .vn-play{background:#a5f3fc}
+#view-practice .practice-chat-panel .vn-speed{color:#67e8f9;background:rgba(103,232,249,.10);border-color:rgba(103,232,249,.28)}
+#view-practice .practice-chat-panel .chips{flex-shrink:0;margin:0;padding:8px 12px 0;background:#0c1524;gap:6px}
+#view-practice .practice-chat-panel .chips .chip{padding:6px 10px;font-size:11px;background:#17253a;border-color:rgba(148,163,184,.18);color:#cbd5e1}
+#view-practice .practice-chat-panel .coach-input-row{
+  flex-shrink:0;
+  gap:8px;
+  margin:0;
+  padding:10px 12px;
+  border-top:1px solid rgba(148,163,184,.16);
+  background:#17253a;
+}
+#view-practice .practice-chat-panel .coach-input-row input{
+  min-width:0;
+  padding:11px 15px;
+  border:1px solid rgba(148,163,184,.18);
+  border-radius:999px;
+  background:#0c1524;
+  color:#f1f5f9;
+}
+#view-practice .practice-chat-panel .coach-input-row input:focus{border-color:#67e8f9;box-shadow:0 0 0 3px rgba(103,232,249,.12)}
+#view-practice .practice-chat-panel .wa-mic{width:42px;height:42px;border:0;border-radius:50%;background:transparent;color:#cbd5e1}
+#view-practice .practice-chat-panel .wa-mic:hover{background:rgba(148,163,184,.12);border:0}
+#view-practice .practice-chat-panel #practiceSend{padding:10px 14px;border-radius:999px;background:#0e7490;box-shadow:none;font-size:13px;white-space:nowrap}
+#view-practice .practice-chat-panel .mic-rec{flex-shrink:0;margin:0;border-color:rgba(103,232,249,.28);background:rgba(14,116,144,.14);color:#a5f3fc}
+@media(max-width:1080px){
+  #view-practice .layout-practice{display:flex;flex-direction:column}
+  #view-practice .practice-chat-panel{order:-1;width:100%;height:640px;min-height:0}
+}
+@media(max-width:640px){
+  #view-practice .practice-chat-panel{height:620px;border-radius:14px}
+  #view-practice .practice-chat-panel .wa-head{padding:10px 12px}
+  #view-practice .practice-chat-panel #practiceMsgs{padding:14px 10px}
+  #view-practice .practice-chat-panel #practiceMsgs .bubble{max-width:88%}
+  #view-practice .practice-chat-panel .practice-simulation-note{margin:8px auto 0;padding:5px 9px;font-size:9.5px}
+  #view-practice .practice-chat-panel .chips{padding:7px 8px 0}
+  #view-practice .practice-chat-panel .coach-input-row{gap:6px;padding:8px}
+  #view-practice .practice-chat-panel .coach-input-row input{padding:10px 12px;font-size:13px}
+  #view-practice .practice-chat-panel #practiceSend{padding:10px 11px;font-size:12px}
+}

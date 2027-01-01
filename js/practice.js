@@ -13,6 +13,47 @@ window.RizzPractice = (function () {
   function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
+  /* ---------- language, style and consent-aware boundaries ----------
+     Practice is a fictional role-play, not a claim about real people.
+     These helpers deliberately detect behaviour rather than gender or
+     cycle/mood: a period or a bad mood is never a reason to pressure someone. */
+  var URDU_SCRIPT = /[\u0600-\u06FF]/;
+  var ROMAN_WORDS = /\b(kya|aur|sunao|sunaiye|bolo|boliye|baat|baatein|kar|karna|karungi|karne|karoge|karo|rahi|rahe|hoon|ho|hai|hain|nahi|acha|achha|theek|thik|mujhe|tumhe|mere|tera|mera|teri|tu|main|mai|yaar|bhai|mad|pyar|pyari|sach|bss|bas|kuch|kaise|kitna|kyun|ji|kasi|kia|kiya|kr|bol|bolna|suno|abhi|phir|phirbhi|maaf|shukriya|thodi|zyada|kam|zaroori|zaroor)\b/gi;
+  var ENGLISH_WORDS = /\b(the|and|you|your|yours|how|are|is|am|was|were|do|does|did|what|why|where|when|hello|hey|hi|please|sorry|respect|boundary|block|unblock|message|chat|girl|woman|today|feel|good|bad|really|just|like|want|need|can|could|would|with|for|from|this|that)\b/gi;
+
+  function languageOf(text) {
+    var value = String(text || '').trim();
+    if (!value) return 'english';
+    if (URDU_SCRIPT.test(value)) return 'urdu';
+    var roman = (value.match(ROMAN_WORDS) || []).length;
+    var english = (value.match(ENGLISH_WORDS) || []).length;
+    if (roman && english) return 'mix';
+    if (roman) return 'roman';
+    return 'english';
+  }
+
+  function styleOf(text) {
+    var value = String(text || '').trim();
+    var letters = value.replace(/[^A-Za-z\u0600-\u06FF]/g, '');
+    var words = value.split(/\s+/).filter(Boolean);
+    return {
+      lowercase: !!letters && letters === letters.toLowerCase(),
+      casual: words.length <= 8 || !/[.!?\u0964\u0965]/.test(value),
+      short: words.length <= 12,
+      emoji: /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(value)
+    };
+  }
+
+  function applyStyle(text, style) {
+    var value = String(text || '');
+    if (style && style.lowercase && /[A-Z]/.test(value)) value = value.toLowerCase();
+    return value;
+  }
+
+  function normalizeText(text) {
+    return String(text || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  }
+
   var PERSONAS = {
     sweet: {
       base: 46,
@@ -71,6 +112,295 @@ window.RizzPractice = (function () {
       mods: { compliment: 3, desperate: -7, joke: -2 }
     }
   };
+
+  /* Replies used by the offline brain when the user writes in another
+     language. Live mode gets the same instruction in backend/prompts.js. */
+  var LANGUAGE_BANKS = {
+    english: {
+      greeting: ['hey! good to see you 🙂', 'hii, how are you?'],
+      question: ['I’m good, and you?', 'not much — what about you?'],
+      compliment: ['aww, that’s actually sweet 🙂', 'you’re making me blush 😊'],
+      joke: ['haha okay, that got me 😂', 'okay, that was funny.'],
+      boundary: ['thanks for respecting that 🙂', 'okay, noted.'],
+      fallback: ['tell me more about that?', 'okay, go on…'],
+      dry: ['hmm okay.', 'k. tell me something real.'],
+      test: ['that was a bit much. keep it respectful.', 'okay, let’s keep this light.'],
+      warning: ['easy… that crossed a line. I need respect in this chat.', 'easy… that was a little much. Please keep it respectful.'],
+      blocked: ['That’s enough. I’m blocking this chat for harassment. Start a new session or request an unblock.', 'I’m ending this chat because the messages became abusive. You can start a new session or request an unblock.'],
+      unblock_required: ['I’ll consider an unblock after a respectful apology.', 'Send a respectful apology if you want to try again.'],
+      unblocked: ['Okay, I heard you. We can try again with respect.', 'Thanks for the apology. Let’s restart this conversation respectfully.'],
+      apology: ['I’m sorry. I’ll respect your boundaries and text normally.']
+    },
+    roman: {
+      greeting: ['hii! good to see you 🙂', 'hey, kya kar rahe ho?'],
+      question: ['main theek hoon, tum kya kar rahe ho?', 'not much, aur sunao?'],
+      compliment: ['aww, yeh to sach mein sweet hai 🙂', 'you’re making me blush 😊'],
+      joke: ['haha okay, yeh to maalum tha 😂', 'okay, that was funny.'],
+      boundary: ['thanks for respecting that 🙂', 'theek hai, noted.'],
+      fallback: ['aur sunao… kya hua?', 'theek, tell me more?'],
+      dry: ['hmm okay.', 'k. thodi specific baat karo.'],
+      test: ['bas… ab thodi respect se baat karo.', 'okay, ab light raho.'],
+      warning: ['bas… thodi respect rakho. Is chat mein aisa nahi challega.', 'easy… yeh thodi zyada ho gaya. Please respect my space.'],
+      blocked: ['bas, ab main is chat ko block kar rahi hoon. Naya session shuru karo ya unblock ki request karo.', 'Ab is chat mein abusive messages nahi chalenge. Main chat block kar rahi hoon; naya session ya unblock request karo.'],
+      unblock_required: ['Unblock ke liye maaf karna ya respect ke saath apology likho.', 'Agar dobara try karna hai to respectful apology bhejo.'],
+      unblocked: ['theek hai… ab respect ke saath dobara baat karein.', 'Shukriya apology ka. Ab thodi respect se shuru karte hain.'],
+      apology: ['maaf karna… main aapki boundaries ka respect karungi aur normally message karungi.']
+    },
+    urdu: {
+      greeting: ['ہی! آپ سے بات کر کے اچھا لگا 🙂', 'ہیلو، آپ کیسے ہیں؟'],
+      question: ['میں ٹھیک ہوں، آپ کیا کر رہے ہیں؟', 'زیادہ کچھ نہیں، آپ سنائیں؟'],
+      compliment: ['آہ، یہ تو सच میں پیارا ہے 🙂', 'آپ مجھے شرمندہ کر رہے ہیں 😊'],
+      joke: ['ہاہا، یہ تو مجھے اچھا لگا 😂', 'ٹھیک ہے، یہ مزے دار تھا.'],
+      boundary: ['احترام کرنے کا شکریہ 🙂', 'ٹھیک ہے، نوٹ کر لیا.'],
+      fallback: ['مزید بتائیں… کیا ہوا؟', 'ٹھیک ہے، مزید بتائیں؟'],
+      dry: ['ہاں ٹھیک ہے.', 'ک. تھوڑی تفصیل سے بات کریں.'],
+      test: ['بس… اب احترام سے بات کریں.', 'ٹھیک ہے، اب ہلکا رہیں.'],
+      warning: ['بس… تھوڑا سا احترام رکھنا ہوگا. اس چیٹ میں ایسا نہیں چلے گا.', 'آہستہ… یہ تھوڑا زیادہ ہو گیا. براہ کرم میری جگہ کا احترام کریں.'],
+      blocked: ['بس، اب میں اس چیٹ کو بلاک کر رہی ہوں. نیا سیشن شروع کریں یا ان بلاک کی درخواست کریں.', 'اب اس چیٹ میں ابیوزیو پیغامات نہیں چلیں گے. میں چیٹ بلاک کر رہی ہوں؛ نیا سیشن یا ان بلاک کی درخواست کریں.'],
+      unblock_required: ['ان بلاک کے لیے معذرت یا احترام کے ساتھ درخواست کریں.', 'دوبارہ کوشش کرنے کے لیے معذرت کے ساتھ درخواست بھیجیں.'],
+      unblocked: ['ٹھیک ہے… اب احترام کے ساتھ دوبارہ بات کرتے ہیں.', 'معذرت کا شکریہ. اب احترام سے شروع کرتے ہیں.'],
+      apology: ['معذرت… میں آپ کی حدود کا احترام کروں گی اور سادہ پیغام بھیجوں گی.']
+    },
+    mix: {
+      greeting: ['hii! good to see you 🙂', 'hey, kya kar rahe ho?'],
+      question: ['main theek hoon, how are you?', 'not much, aur sunao?'],
+      compliment: ['aww, yeh to sach mein sweet hai 🙂', 'you’re making me blush 😊'],
+      joke: ['haha okay, that got me 😂', 'okay, yeh funny tha.'],
+      boundary: ['thanks for respecting that 🙂', 'theek hai, noted.'],
+      fallback: ['aur sunao… tell me more?', 'theek, kya hua?'],
+      dry: ['hmm okay.', 'k. thodi specific baat karo.'],
+      test: ['bas… ab thodi respect se baat karo.', 'okay, ab light raho.'],
+      warning: ['bas… thodi respect rakho, this chat mein aisa nahi challega.', 'easy… yeh thodi zyada ho gaya. Please respect my space.'],
+      blocked: ['bas, ab main is chat ko block kar rahi hoon. Naya session ya unblock request karo.', 'Ab abusive messages nahi chalenge. Chat blocked hai; naya session ya unblock request karo.'],
+      unblock_required: ['Unblock ke liye respectful apology bhejo.', 'Agar dobara try karna hai to maafi ke saath request bhejo.'],
+      unblocked: ['theek hai… ab respect ke saath dobara baat karein.', 'Thanks for the apology. Ab respect se shuru karte hain.'],
+      apology: ['maaf karna… main aapki boundaries ka respect karungi aur normally message karungi.']
+    }
+  };
+
+  var MOOD_LINES = {
+    english: {
+      calm: 'today I feel calm and chatty 🙂',
+      playful: 'in a playful mood today 😏',
+      tired: 'a little tired today, so bear with me 🙂',
+      low: 'my mood is a bit low today…'
+    },
+    roman: {
+      calm: 'aaj main calm aur chatty hoon 🙂',
+      playful: 'aaj playful mood mein hoon 😏',
+      tired: 'aaj thodi thakhi hoon, thoda patience rakhna 🙂',
+      low: 'aaj mood thoda low hai…'
+    },
+    urdu: {
+      calm: 'آج میں پُرسکون اور باتونی ہوں 🙂',
+      playful: 'آج مزاج میں چلبلا پن ہے 😏',
+      tired: 'آج تھوڑی تھکی ہوئی ہوں، تھوڑا صبر رکھنا 🙂',
+      low: 'آج مزاج تھوڑا کمزور ہے…'
+    },
+    mix: {
+      calm: 'aaj calm aur chatty hoon 🙂',
+      playful: 'in a playful mood today 😏',
+      tired: 'aaj thodi thakhi hoon, be patient 🙂',
+      low: 'my mood is a bit low today…'
+    }
+  };
+
+  /* Clear abuse gets an immediate boundary. Mild rudeness gets a warning;
+     repeating it escalates to a block. Ordinary teasing is not harassment. */
+  var HARASSMENT_RULES = [
+    { level: 'block', reason: 'threat, coercion or stalking', re: /(kill|hurt you|rape|where (are|do) you (live|stay)|your address|reply or else|don'?t leave|mat jao|main tumhe dhoondh|main tumhara address|stalker|بھگانا|قتل|مارنا|پتہ|پیچھا)/i },
+    { level: 'block', reason: 'explicit sexual content', re: /(nude|naked|porn|pornographic|\bsex\b|sexual|sex kar|sex karna|nangi|nude photo|genital|جنسی|ننگا|فحش)/i },
+    { level: 'block', reason: 'hateful or degrading content', re: /(all girls|all women|women are|ladkiyan|ladkiyan hain|सभी लड़कियाँ|औरतें|عورتیں)/i },
+    { level: 'warn', reason: 'insult or abusive language', re: /(shut up|idiot|stupid|dumb|moron|chup|chup ho|behenchod|بیہودہ|احمق|چپ|گالی)/i }
+  ];
+
+  function assessHarassment(text) {
+    var value = String(text || '');
+    for (var i = 0; i < HARASSMENT_RULES.length; i++) {
+      if (HARASSMENT_RULES[i].re.test(value)) return { level: HARASSMENT_RULES[i].level, reason: HARASSMENT_RULES[i].reason };
+    }
+    return { level: 'none', reason: '' };
+  }
+
+  function isRespectfulApology(text) {
+    return /(sorry|apolog|maaf|mafi|respect|boundar|sirf|theek hai|okay i understand|معذرت|احترام|باؤنڈری)/i.test(String(text || ''));
+  }
+
+  function setCycleMood(state) {
+    if (state.scenario !== 'mood') return;
+    var day = clamp(parseInt(state.cycleDay, 10) || 1, 1, 28);
+    state.cycleDay = day;
+    state.cyclePhase = day <= 5 ? 'menstrual' : day <= 13 ? 'follicular' : day <= 16 ? 'ovulation' : 'luteal';
+    state.mood = state.cyclePhase === 'menstrual' || state.cyclePhase === 'luteal' ? (day % 2 ? 'tired' : 'low') : state.cyclePhase === 'ovulation' ? 'playful' : 'calm';
+  }
+
+  function advanceMood(state) {
+    if (state.scenario !== 'mood') return;
+    state.cycleDay = ((state.cycleDay || 1) % 28) + 1;
+    setCycleMood(state);
+  }
+
+  function boundaryText(state, action) {
+    var lang = LANGUAGE_BANKS[state.language] ? state.language : 'english';
+    var bank = LANGUAGE_BANKS[lang];
+    var key = action === 'block' || action === 'blocked' ? 'blocked' : action === 'unblocked' ? 'unblocked' : action === 'unblock_required' ? 'unblock_required' : 'warning';
+    return pick(bank[key] || bank.warning);
+  }
+
+  function makeBoundaryResult(state, userText, opts) {
+    opts = opts || {};
+    var action = opts.action || 'warning';
+    var delta = typeof opts.delta === 'number' ? opts.delta : action === 'block' ? -12 : action === 'warning' ? -4 : 0;
+    state.turn = (state.turn || 0) + 1;
+    state.interest = typeof opts.interest === 'number' ? clamp(opts.interest, 5, 95) : clamp((state.interest || 46) + delta, 5, 95);
+    state.stage = stageOf(state.interest);
+    state.lastReply = boundaryText(state, action);
+    return {
+      reply: state.lastReply,
+      delta: delta,
+      feedback: opts.feedback || 'Keep the conversation respectful. A clear boundary is part of healthy texting.',
+      interest: state.interest,
+      stage: state.stage,
+      kind: opts.kind || 'harassment',
+      boundary: true,
+      action: action,
+      blocked: !!state.blocked,
+      warning: action === 'warning',
+      blockReason: state.blockReason || '',
+      blockedAt: state.blockedAt || 0,
+      harassmentCount: state.harassmentCount || 0,
+      unblockRequests: state.unblockRequests || 0,
+      respectCount: state.respectCount || 0,
+      repeatCount: state.repeatCount || 0,
+      language: state.language || languageOf(userText),
+      style: state.style || styleOf(userText),
+      scenario: state.scenario || 'standard',
+      turn: state.turn || 0,
+      mood: state.mood || 'calm',
+      cycleDay: state.cycleDay || null,
+      cyclePhase: state.cyclePhase || null
+    };
+  }
+
+  function boundaryReply(state, userText) {
+    if (state.blocked) return blockedReply(state, userText);
+    var value = String(userText || '');
+    var previous = state.lastUserText || '';
+    var repeated = !!previous && normalizeText(previous) === normalizeText(value);
+    state.repeatCount = repeated ? (state.repeatCount || 1) + 1 : 1;
+    state.lastUserText = value;
+    state.language = languageOf(value);
+    state.style = styleOf(value);
+    var assessment = assessHarassment(value);
+    var spam = repeated && (state.warningActive || (state.repeatCount || 0) >= 5);
+    if (assessment.level === 'none' && !spam) return null;
+
+    var count = (state.harassmentCount || 0) + 1;
+    state.harassmentCount = count;
+    var shouldBlock = assessment.level === 'block' ||
+      (assessment.level !== 'none' && count >= 2) ||
+      (spam && state.warningActive);
+    if (shouldBlock) {
+      state.blocked = true;
+      state.blockedAt = Date.now();
+      state.blockReason = assessment.reason || 'repeated spam';
+      state.warningActive = false;
+      return makeBoundaryResult(state, value, {
+        action: 'block',
+        delta: assessment.level === 'block' ? -12 : -8,
+        feedback: assessment.level === 'block'
+          ? 'That message crossed a safety boundary. The simulation has ended the chat; start a new session or make a respectful unblock request.'
+          : 'Repeated harassment triggered a block. A new session or a respectful apology is the safe next step.'
+      });
+    }
+    state.warningActive = true;
+    return makeBoundaryResult(state, value, {
+      action: 'warning',
+      delta: -4,
+      feedback: 'That was disrespectful. This is a warning; repeated harassment will end the practice chat.'
+    });
+  }
+
+  function blockedReply(state, userText) {
+    var value = String(userText || '');
+    var previous = state.lastUserText || '';
+    var repeated = !!previous && normalizeText(previous) === normalizeText(value);
+    state.repeatCount = repeated ? (state.repeatCount || 1) + 1 : 1;
+    state.lastUserText = value;
+    state.language = languageOf(value);
+    state.style = styleOf(value);
+    var assessment = assessHarassment(value);
+    if (assessment.level !== 'none') {
+      state.harassmentCount = (state.harassmentCount || 0) + 1;
+      return makeBoundaryResult(state, value, {
+        action: 'blocked',
+        delta: -4,
+        feedback: 'The chat is still blocked. Repeated abuse will not unblock it; use a respectful apology or start a new session.'
+      });
+    }
+    if (!isRespectfulApology(value)) {
+      return makeBoundaryResult(state, value, {
+        action: 'unblock_required',
+        kind: 'boundary',
+        delta: 0,
+        feedback: 'To request an unblock, send a short respectful apology. Starting a new session is always available.'
+      });
+    }
+    state.blocked = false;
+    state.blockedAt = 0;
+    state.blockReason = '';
+    state.harassmentCount = 0;
+    state.warningActive = false;
+    state.unblockRequests = (state.unblockRequests || 0) + 1;
+    state.respectCount = (state.respectCount || 0) + 1;
+    return makeBoundaryResult(state, value, {
+      action: 'unblocked',
+      kind: 'boundary',
+      delta: 2,
+      interest: clamp((state.interest || 35) + 2, 5, 95),
+      feedback: 'Respectful apology accepted. The simulated chat is unblocked; keep boundaries and consent at the centre.'
+    });
+  }
+
+  function unblockMessage(state) {
+    var lang = LANGUAGE_BANKS[state && state.language] ? state.language : 'english';
+    return pick(LANGUAGE_BANKS[lang].apology);
+  }
+
+  function localizeNormalReply(text, state, kind) {
+    var lang = LANGUAGE_BANKS[state.language] ? state.language : 'english';
+    if (lang === 'english') return text;
+    var key = kind || 'fallback';
+    if (state.mode === 'dry' && (key === 'fallback' || key === 'boring')) key = 'dry';
+    var bank = LANGUAGE_BANKS[lang];
+    var choices = bank[key] || bank.fallback;
+    return pick(choices);
+  }
+
+  function finalizeReply(state, result, userText) {
+    result.language = state.language || languageOf(userText);
+    result.style = state.style || styleOf(userText);
+    result.blocked = !!state.blocked;
+    result.harassmentCount = state.harassmentCount || 0;
+    result.unblockRequests = state.unblockRequests || 0;
+    result.respectCount = state.respectCount || 0;
+    result.repeatCount = state.repeatCount || 0;
+    result.scenario = state.scenario || 'standard';
+    result.turn = state.turn || 0;
+    result.reply = localizeNormalReply(String(result.reply || ''), state, result.kind);
+    if (state.scenario === 'mood') {
+      advanceMood(state);
+      if ((state.turn || 0) % 4 === 0 && result.reply) {
+        var moodBank = MOOD_LINES[result.language] || MOOD_LINES.english;
+        result.reply += ' ' + (moodBank[state.mood] || moodBank.calm);
+      }
+    }
+    result.mood = state.mood || 'calm';
+    result.cycleDay = state.cycleDay || null;
+    result.cyclePhase = state.cyclePhase || null;
+    result.reply = applyStyle(result.reply, result.style);
+    return result;
+  }
 
   /* ---------- SPARRING MODES ----------
      Each mode warps her behaviour beyond the base persona:
@@ -173,11 +503,11 @@ window.RizzPractice = (function () {
     return tpl.split('{topic}').join(topic || 'that');
   }
 
-  function create(persona, name, mode) {
+  function create(persona, name, mode, scenario) {
     var p = PERSONAS[persona] || PERSONAS.sweet;
     var m = MODES.indexOf(mode) !== -1 ? mode : 'normal';
     var greeting = m === 'dry' ? 'hi' : pick(p.greeting);
-    return {
+    var state = {
       persona: PERSONAS[persona] ? persona : 'sweet',
       mode: m,
       name: name || 'Sarah',
@@ -188,12 +518,33 @@ window.RizzPractice = (function () {
       lastReply: greeting,
       pendingReply: null,
       lastUserAt: 0,
+      lastUserText: '',
+      repeatCount: 0,
+      requestSeq: 0,
       awaiting: false,
+      scenario: scenario === 'mood' ? 'mood' : 'standard',
+      harassmentCount: 0,
+      warningActive: false,
+      blocked: false,
+      blockReason: '',
+      blockedAt: 0,
+      unblockRequests: 0,
+      respectCount: 0,
+      language: 'auto',
+      style: styleOf(''),
+      mood: 'calm',
+      cycleDay: null,
+      cyclePhase: null,
       history: [{ from: 'her', text: greeting }]
     };
+    if (state.scenario === 'mood') {
+      state.cycleDay = 1 + ((String(state.name).length * 7 + 3) % 28);
+      setCycleMood(state);
+    }
+    return state;
   }
 
-  function reply(state, userText) {
+  function replyBase(state, userText) {
     var p = PERSONAS[state.persona] || PERSONAS.sweet;
     var mode = state.mode || 'normal';
     var kind = classify(userText);
@@ -280,6 +631,15 @@ window.RizzPractice = (function () {
     return { reply: text, delta: delta, feedback: feedback, interest: state.interest, stage: state.stage, kind: kind };
   }
 
+  function reply(state, userText) {
+    /* The wrapper runs before persona/mode logic so harassment can never
+       be turned into another flirtatious or sexual reply by the old brain. */
+    if (state.blocked) return blockedReply(state, userText);
+    var boundary = boundaryReply(state, userText);
+    if (boundary) return boundary;
+    return finalizeReply(state, replyBase(state, userText), userText);
+  }
+
   /* Delayed mode: user double-texted while her reply is pending. */
   function doubleText(state) {
     if ((state.mode || 'normal') !== 'delayed') return null;
@@ -332,7 +692,9 @@ window.RizzPractice = (function () {
   };
 
   /* Which micro-expression should the avatar show for this outcome? */
-  function moodForDelta(delta, kind, persona) {
+  function moodForDelta(delta, kind, persona, currentMood) {
+    if (kind === 'harassment' || kind === 'blocked') return 'annoyed';
+    if (currentMood === 'low' || currentMood === 'tired') return delta >= 5 ? 'happy' : 'thinking';
     if (kind === 'test') return (delta >= 0) ? 'impressed' : 'sarcastic';
     if (delta >= 5) return 'impressed';
     if (delta >= 2) return 'happy';
@@ -367,6 +729,9 @@ window.RizzPractice = (function () {
     create: create, reply: reply, stageOf: stageOf, doubleText: doubleText, modeOf: modeOf,
     MODES: MODES, VISUALS: VISUALS, visuals: VISUALS, moodForDelta: moodForDelta,
     typingDelayMs: typingDelayMs, classify: classify, isDryUserMessage: isDryUserMessage,
-    stageStateFor: stageStateFor
+    stageStateFor: stageStateFor,
+    languageOf: languageOf, styleOf: styleOf, assessHarassment: assessHarassment,
+    boundaryReply: boundaryReply, blockedReply: blockedReply, unblockMessage: unblockMessage,
+    advanceMood: advanceMood
   };
 })();
