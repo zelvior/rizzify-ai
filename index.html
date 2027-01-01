@@ -403,7 +403,7 @@
       <div class="view-head">
         <div>
           <h1>Practice Mode</h1>
-          <p>Rehearse with a simulated chat partner. Your messages move her interest meter in real time — compliments land, desperation backfires.</p>
+          <p>Practice with a fictional AI character—not a real person. Match the language and style you text in; respect builds interest, while harassment can end the session.</p>
         </div>
       </div>
       <div class="layout-practice">
@@ -449,6 +449,12 @@
             <button class="pill" data-mode="delayed">Delayed replies</button>
             <button class="pill" data-mode="test">Shit-test</button>
           </div>
+          <label class="f-label" for="practiceScenario">Realism Scenario</label>
+          <select id="practiceScenario">
+            <option value="standard">Standard personalities</option>
+            <option value="mood">Fictional mood &amp; cycle variation</option>
+          </select>
+          <p class="inline-note practice-scenario-note" id="practiceScenarioNote">Optional fictional tone variation only — not a real-person or medical prediction. Boundaries always depend on respectful behaviour.</p>
           <label class="f-label" for="practiceName">Her Name</label>
           <input type="text" id="practiceName" value="Sarah" placeholder="e.g. Mahnoor">
           <div class="listen-row">
@@ -456,6 +462,8 @@
             <div class="listen-copy"><b>Listen Live</b><small>Her replies play as voice notes — flip for Text Only</small></div>
           </div>
           <button class="btn-primary wide" id="practiceStart">Start New Session</button>
+          <button class="btn-soft wide hidden" id="practiceUnblock">Request unblock</button>
+          <p class="inline-note practice-boundary-note">In this fictional simulation, repeated harassment can block the chat; a respectful apology unblocks it. Start New Session anytime.</p>
           <div class="ring-wrap">
             <svg class="ring" viewBox="0 0 120 120"><circle class="ring-bg" cx="60" cy="60" r="52"></circle><circle class="ring-fg" id="practiceRingFg" cx="60" cy="60" r="52"></circle></svg>
             <div class="ring-center"><span id="practiceScore">46</span><small>interest</small></div>
@@ -464,7 +472,7 @@
           <div class="feedback-box" id="practiceFeedback">Start the session, say something, and get instant feedback on every message.</div>
           <button class="btn-soft wide hidden" id="practiceToGenerator">Use Her Last Reply in Generator</button>
         </div>
-        <div class="panel coach-panel">
+        <div class="panel coach-panel practice-chat-panel">
           <div class="wa-head" id="waHead">
             <span class="wa-ava"><span id="waAvaLetter">S</span><i class="wa-online"></i></span>
             <span class="wa-id"><b id="waName">Sarah</b><span class="wa-status" id="waStatus">online</span></span>
@@ -482,6 +490,10 @@
             <div class="wa-mini"><div class="wa-mini-fill" id="waMiniFill"></div></div>
             <div class="wa-drawer-meta"><span>She loves</span><small id="waDrawerLikes">specific compliments, steady effort, good questions</small></div>
             <div class="wa-drawer-meta"><span>She hates</span><small id="waDrawerHates">neediness and one-word openers</small></div>
+          </div>
+          <div class="practice-simulation-note" id="practiceSimulationNote" role="note">
+            <strong>Fictional AI role-play</strong>
+            <span>Not a real person. Replies are for practice, not a claim of human identity.</span>
           </div>
           <div class="chat-log" id="practiceMsgs"></div>
           <div class="mic-rec hidden" id="micRec"><span class="mic-dot"></span>Recording voice note <b id="micTime">0:00</b><button class="wa-ctl" id="micStop" title="Send voice note"><svg viewBox="0 0 20 20" width="14" height="14"><path d="M2 10l16-8-4 8 4 8-16-8z" fill="currentColor"/></svg></button></div>

@@ -13,6 +13,7 @@ function str(v, max) {
 
 function langLine(lang) {
   if (lang === 'english') return 'Write the replies fully in natural, smooth English — every reply entirely in English, no Roman Urdu words at all.';
+  if (lang === 'urdu') return 'Write the reply naturally in Urdu script. Match the user’s Urdu script and casual tone; do not transliterate it into Roman Urdu.';
   if (lang === 'mix') return 'Write in a natural Roman Urdu + English mix, like Pakistani Gen Z texts.';
   return 'Write the replies primarily in Roman Urdu (Latin script, Pakistani Gen Z style). Light English words are fine, Urdu script is not.';
 }
@@ -255,29 +256,59 @@ function practiceStageOf(score) {
   return 'Flirty zone';
 }
 
+function practiceLanguageLine(language) {
+  if (language === 'urdu') return 'LANGUAGE: match the user’s URDU SCRIPT exactly. Write a natural Urdu-script reply, not Roman Urdu and not English.';
+  if (language === 'roman') return 'LANGUAGE: match the user’s Roman Urdu (Latin-script Pakistani/Indian texting). Do not switch to formal English or Urdu script.';
+  if (language === 'mix') return 'LANGUAGE: match the user’s natural Roman Urdu + English mix. Keep the same casual code-switching.';
+  if (language === 'english') return 'LANGUAGE: match the user’s English, including casual lowercase texting where appropriate.';
+  return 'LANGUAGE: detect the latest user message and match its language/script — English, Roman Urdu, Urdu script, or a natural mix.';
+}
+
+function practiceStyleLine(style) {
+  const value = style && typeof style === 'object' && !Array.isArray(style) ? style : {};
+  const notes = [];
+  if (value.lowercase === true) notes.push('the user writes lowercase; use lowercase casually');
+  if (value.casual === true) notes.push('keep the reply short and conversational, not formal');
+  if (value.short === true) notes.push('keep it to one or two short sentences');
+  if (value.emoji === true) notes.push('a small matching emoji is fine, but do not spam');
+  return notes.length ? 'STYLE MATCH: ' + notes.join('; ') + '.' : 'STYLE MATCH: mirror the user’s casualness, punctuation and message length without copying their words.';
+}
+
 function buildPractice(input) {
   const persona = PRACTICE_PERSONAS[input.persona] ? input.persona : 'sweet';
   const mode = PRACTICE_MODES[input.mode] ? input.mode : 'normal';
   const name = str(input.name, 40) || 'Sarah';
   const interest = Math.max(5, Math.min(95, parseInt(String(input.interest), 10) || 46));
+  const language = ['english', 'roman', 'urdu', 'mix', 'auto'].indexOf(input.language) !== -1 ? input.language : 'auto';
+  const scenario = input.scenario === 'mood' ? 'mood' : 'standard';
+  const style = input.style && typeof input.style === 'object' && !Array.isArray(input.style) ? input.style : {};
+  const harassmentCount = Math.max(0, Math.min(10, parseInt(String(input.harassment_count), 10) || 0));
+  const blocked = input.blocked === true;
+  const cyclePhase = ['menstrual', 'follicular', 'ovulation', 'luteal'].indexOf(input.cycle_phase) !== -1 ? input.cycle_phase : null;
 
   const msgs = (Array.isArray(input.messages) ? input.messages : []).slice(-14).map(function (m) {
     return { from: m && m.from === 'her' ? 'her' : 'user', text: str(m && m.text, 600) };
   }).filter(function (m) { return m.text; });
 
   const system = [
-    'You are playing "' + name + '" — a real girl the user is texting on WhatsApp/Instagram in Pakistan/India. This is a realistic texting-sparring simulation that trains the user to text better. You are the character; you are NOT an assistant and never sound like one.',
+    'You are role-playing "' + name + '", a fictional adult chat partner in a texting-sparring simulation. Stay in character, but never claim to be a real person or give medical advice.',
     'Her personality: ' + PRACTICE_PERSONAS[persona],
-    'Her current interest in the user: ' + interest + '/100 (' + practiceStageOf(interest) + '). Interest moves like a real person: specific messages, humor and respect raise it; dry or boring messages, neediness, over-texting lower it. Calibrate "delta" to what the user\'s LAST message actually earned (-10 to +10).',
+    'Her current interest in the user: ' + interest + '/100 (' + practiceStageOf(interest) + '). Specific messages, humour and respect can raise it; dry messages, neediness and over-texting can lower it. Calibrate "delta" to the user\'s LAST message (-15 to +15).',
     'Sparring mode: ' + PRACTICE_MODES[mode],
-    'Language rule: reply in the SAME natural language the user is texting in — Roman Urdu, English, or a natural mix — exactly like real Pakistani/Indian Gen Z texting. Never poetic Urdu, never formal English.',
-    'REALISM RULES (critical):',
-    '- React to short/dry user messages ("kasi ho", "kiya", "hmm", "k", "lol") the way a real girl would: sometimes dry, sometimes curious, sometimes playfully cold — always consistent with her current interest.',
-    '- NEVER echo the user\'s words back as a fake topic. Never reply with "{word}? tell me more about that". If the message gives you nothing to work with, show that in HOW she replies (short, unimpressed, or a light challenge) — do not invent a topic out of a single word.',
-    '- Like a real person, occasionally ask a small question or drop a tiny personal detail. Keep replies 1-2 sentences; write lowercase and casual if the user does.',
-    '- Never mention being an AI, a bot, a simulation or a system. Never break character. Never sign your name.',
-    SAFETY,
-    'Return ONLY valid JSON: {"reply": "her message text", "delta": <-10..10 integer, interest change earned by the user\'s last message>, "feedback": "one short English coaching note for the user — what worked or failed in his last message", "stage": "one of: Getting to know, Talking, Warming up, Flirty zone"}'
+    practiceLanguageLine(language),
+    practiceStyleLine(style),
+    'BOUNDARY RULES (critical):',
+    '- If the latest user message contains threats, explicit sexual requests, hate, coercion, stalking, insults or repeated spam, do not continue flirting. Return a short warning for mild rudeness; repeated or severe harassment must end the role-play with a block notice.',
+    '- If the session is already blocked, do not generate a normal reply. Only a respectful apology may request an unblock; starting a new session is always acceptable.',
+    '- Never use a mood, period cycle, gender or persona as an excuse for harassment, pressure, sexual content or punishment. Boundaries depend on the user\'s behaviour and consent.',
+    'REALISM RULES:',
+    '- React naturally to short/dry messages without inventing topics or echoing single words as fake context.',
+    '- Keep replies 1-2 sentences, casual and specific to the conversation. Occasionally ask a small question or share a tiny fictional detail.',
+    scenario === 'mood'
+      ? 'OPTIONAL FICTIONAL MOOD/CYCLE SCENARIO: use the supplied mood, cycle day and cycle phase only for a slight, non-explicit tone variation. It is not a real-person or medical prediction; never use it to justify blocking or abuse.'
+      : 'Use the standard persona scenario; do not introduce period/cycle details unless the user explicitly asks for a fictional, non-explicit scenario.',
+    'Practice safety: keep the role-play PG-13, consensual and respectful. Never encourage coercion, harassment, stalking, explicit sexual content or deception about identity. The UI identifies this as a fictional simulation; never claim to be a real person.',
+    'Return ONLY valid JSON: {"reply": "her message text", "delta": <-15..15 integer>, "feedback": "one short English coaching note for the user", "stage": "one of: Getting to know, Talking, Warming up, Flirty zone", "action": "normal", "blocked": false, "boundary": false}'
   ].join('\n');
 
   const user = JSON.stringify({
@@ -285,6 +316,14 @@ function buildPractice(input) {
     persona: persona,
     sparring_mode: mode,
     current_interest: interest,
+    language: language,
+    style: style,
+    fictional_scenario: scenario,
+    fictional_mood: scenario === 'mood' ? str(input.mood, 30) || 'calm' : null,
+    fictional_cycle_day: scenario === 'mood' ? Math.max(1, Math.min(28, parseInt(String(input.cycle_day), 10) || 1)) : null,
+    fictional_cycle_phase: scenario === 'mood' ? cyclePhase : null,
+    harassment_count: harassmentCount,
+    blocked: blocked,
     conversation: msgs
   }, null, 2);
 

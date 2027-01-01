@@ -21,6 +21,7 @@ const fs = require('fs');
 const path = require('path');
 const { getConfig } = require('./env');
 const prompts = require('./prompts');
+const practiceSafety = require('./practice-safety');
 const { callAI } = require('./ai');
 
 const ROOT = path.join(__dirname, '..');
@@ -358,8 +359,22 @@ async function handleApi(req, res, pathname) {
     if (pathname === '/api/practice') {
       const persona = vEnum(body.persona, ['sweet', 'savage', 'busy', 'shy'], 'sweet');
       const mode = vEnum(body.mode, ['normal', 'dry', 'delayed', 'test'], 'normal');
+      const scenario = vEnum(body.scenario, ['standard', 'mood'], 'standard');
+      const language = vEnum(body.language, ['auto', 'english', 'roman', 'urdu', 'mix'], 'auto');
       const name = vStr(body.name, 40) || 'Sarah';
       const interest = vInt(body.interest, 5, 95, 46);
+      const harassmentCount = vInt(body.harassment_count, 0, 10, 0);
+      const turn = vInt(body.turn, 0, 10000, 0);
+      const mood = vEnum(body.mood, ['calm', 'playful', 'tired', 'low'], 'calm');
+      const cycleDay = body.cycle_day == null ? null : vInt(body.cycle_day, 1, 28, 1);
+      const cyclePhase = body.cycle_phase == null || body.cycle_phase === '' ? null : vEnum(body.cycle_phase, ['menstrual', 'follicular', 'ovulation', 'luteal'], null);
+      const blocked = body.blocked === true;
+      const style = body.style && typeof body.style === 'object' && !Array.isArray(body.style) ? {
+        lowercase: body.style.lowercase === true,
+        casual: body.style.casual === true,
+        short: body.style.short === true,
+        emoji: body.style.emoji === true
+      } : {};
       const msgs = (Array.isArray(body.messages) ? body.messages : [])
         .filter(function (m) { return m && typeof m === 'object'; })
         .map(function (m) { return { from: m.from === 'her' ? 'her' : 'user', text: vStr(m.text, 600) }; })
@@ -367,7 +382,52 @@ async function handleApi(req, res, pathname) {
         .slice(-14);
       if (!msgs.length) return sendJSON(res, 400, { ok: false, error: 'Say something to her first.' });
 
-      prompt = prompts.buildPractice({ persona: persona, mode: mode, name: name, interest: interest, messages: msgs });
+      const latestUser = msgs.slice().reverse().find(function (m) { return m.from === 'user'; });
+      const detectedLanguage = language === 'auto' ? practiceSafety.languageOf(latestUser ? latestUser.text : '') : language;
+      const assessment = practiceSafety.assessHarassment(latestUser ? latestUser.text : '');
+      /* A blocked session never calls the provider for another normal turn. */
+      if (blocked) {
+        return sendJSON(res, 200, {
+          ok: true, provider: 'local-boundary', model: null,
+          reply: practiceSafety.boundaryMessage(detectedLanguage, 'block'),
+          delta: 0,
+          feedback: 'This chat is blocked. Send a respectful apology to request an unblock, or start a new session.',
+          stage: practiceSafety.stageFor(interest), interest: interest,
+          kind: 'boundary', boundary: true, action: 'blocked', blocked: true, warning: false,
+          blockReason: 'session blocked', blockedAt: Date.now(),
+          harassmentCount: harassmentCount, turn: turn + 1, language: detectedLanguage, style: style,
+          scenario: scenario, mood: mood, cycleDay: cycleDay, cyclePhase: cyclePhase
+        });
+      }
+
+      /* Enforce the same warning/block thresholds as the offline brain. */
+      if (assessment.level !== 'none') {
+        const count = harassmentCount + 1;
+        const shouldBlock = assessment.level === 'block' || count >= 2;
+        const delta = assessment.level === 'block' ? -12 : shouldBlock ? -8 : -4;
+        const nextInterest = vInt(interest + delta, 5, 95, interest);
+        return sendJSON(res, 200, {
+          ok: true, provider: 'local-boundary', model: null,
+          reply: practiceSafety.boundaryMessage(detectedLanguage, shouldBlock ? 'block' : 'warning'),
+          delta: delta,
+          feedback: shouldBlock
+            ? 'Repeated or severe harassment triggered a block. Start a new session or make a respectful unblock request.'
+            : 'That was disrespectful. This is a warning; repeated harassment will end the practice chat.',
+          stage: practiceSafety.stageFor(nextInterest), interest: nextInterest,
+          kind: 'harassment', boundary: true, action: shouldBlock ? 'block' : 'warning',
+          blocked: shouldBlock, warning: !shouldBlock,
+          blockReason: assessment.reason, blockedAt: shouldBlock ? Date.now() : 0,
+          harassmentCount: count, turn: turn + 1, language: detectedLanguage, style: style,
+          scenario: scenario, mood: mood, cycleDay: cycleDay, cyclePhase: cyclePhase
+        });
+      }
+
+      prompt = prompts.buildPractice({
+        persona: persona, mode: mode, name: name, interest: interest, messages: msgs,
+        scenario: scenario, language: detectedLanguage, style: style,
+        harassment_count: harassmentCount, turn: turn, mood: mood, cycle_day: cycleDay,
+        cycle_phase: cyclePhase, blocked: false
+      });
       result = await callAI(prompt, null);
 
       const delta = vInt(result.data.delta, -15, 15, 0);
@@ -375,15 +435,35 @@ async function handleApi(req, res, pathname) {
       const stage = vEnum(
         String(result.data.stage || '').trim(),
         ['Getting to know', 'Talking', 'Warming up', 'Flirty zone'],
-        nextInterest < 35 ? 'Getting to know' : nextInterest < 60 ? 'Talking' : nextInterest < 80 ? 'Warming up' : 'Flirty zone'
+        practiceSafety.stageFor(nextInterest)
       );
+      const modelAction = vEnum(String(result.data.action || 'normal'), ['normal', 'warning', 'block', 'blocked', 'unblock_required', 'unblocked'], 'normal');
+      const modelBoundary = result.data.boundary === true || modelAction !== 'normal';
+      const modelBlocked = result.data.blocked === true || modelAction === 'block' || modelAction === 'blocked';
+      const action = modelBoundary ? (modelBlocked ? 'block' : 'warning') : 'normal';
+      const isBlocked = modelBoundary && modelBlocked;
       return sendJSON(res, 200, {
         ok: true, provider: result.provider, model: result.model,
         reply: String(result.data.reply || '').slice(0, 600),
         delta: delta,
         feedback: String(result.data.feedback || '').slice(0, 300),
         stage: stage,
-        interest: nextInterest
+        interest: nextInterest,
+        kind: modelBoundary ? 'harassment' : 'normal',
+        boundary: modelBoundary,
+        action: action,
+        blocked: isBlocked,
+        warning: modelBoundary && !isBlocked,
+        blockReason: modelBoundary ? 'provider boundary' : '',
+        blockedAt: isBlocked ? Date.now() : 0,
+        harassmentCount: modelBoundary ? harassmentCount + 1 : harassmentCount,
+        turn: turn + 1,
+        language: detectedLanguage,
+        style: style,
+        scenario: scenario,
+        mood: mood,
+        cycleDay: cycleDay,
+        cyclePhase: cyclePhase
       });
     }
 
